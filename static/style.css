@@ -152,6 +152,33 @@ dialog input {
 }
 dialog input:focus { outline: none; border-color: var(--accent); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+dialog.dialog-wide { width: min(900px, 95vw); }
+.hosts-table-wrap { max-height: 60vh; overflow-y: auto; margin-top: 14px; }
+.hosts-table-wrap td { padding: 8px 10px; }
+.hosts-table-wrap input { width: 100%; }
+.hosts-table-wrap .col-actions { width: 150px; white-space: nowrap; }
+tr.row-focus { background: rgba(255, 250, 0, 0.08); }
+.btn-small { padding: 4px 10px; font-size: 12px; }
+.btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.host-link { color: var(--text); text-decoration: none; border-bottom: 1px dotted var(--footer); }
+.host-link:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+.pill {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 6px;
+  margin-left: 4px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+.pill[hidden] { display: none; }
+
 .form-error { margin-top: 14px; color: var(--red); font-size: 13px; }
 
 @media (max-width: 800px) {

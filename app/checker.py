@@ -6,7 +6,7 @@ from typing import Any, Optional
 from . import db
 from .alerts import send_alert
 from .config import settings
-from .status import compute_status
+from .status import compute_status, host_info
 
 log = logging.getLogger("heartbeat.checker")
 
@@ -43,6 +43,7 @@ async def evaluate_tool(name: str) -> None:
         return
     status = compute_status(tool)
     previous = tool["last_alert_state"]
+    label = host_info(tool, db.host_names())[2] if status in ("red", "green") else ""
 
     if status == "red" and previous != "red":
         db.set_alert_state(name, "red")
@@ -50,14 +51,14 @@ async def evaluate_tool(name: str) -> None:
             detail = f"{tool['consecutive_failures']} consecutive failed checks. Last error: {tool['message']}"
         else:
             detail = f"No heartbeat since {tool['received_utc']} (expected by {tool['next_expected_utc']}, grace {settings.grace_minutes} min)"
-        await send_alert(tool, "red", detail)
+        await send_alert(tool, "red", detail, label)
     elif status == "green" and previous == "red":
         db.set_alert_state(name, None)
         if tool["type"] == "ping":
             detail = f"Reachable again. {tool['message']}"
         else:
             detail = f"Heartbeat received at {tool['received_utc']}"
-        await send_alert(tool, "recovered", detail)
+        await send_alert(tool, "recovered", detail, label)
 
 
 async def check_and_evaluate_ping(name: str) -> None:

@@ -31,7 +31,7 @@ def _slack_payload(title: str, text: str) -> dict:
     return {"text": f"*{title}*\n{text}"}
 
 
-async def send_alert(tool: dict, state: str, detail: str) -> None:
+async def send_alert(tool: dict, state: str, detail: str, host_label: str = "") -> None:
     if not settings.alert_webhook_url:
         return
 
@@ -43,8 +43,8 @@ async def send_alert(tool: dict, state: str, detail: str) -> None:
         title = f"RECOVERED: {tool['name']}"
         colour = "Good"
     text = f"[{kind}] {detail}"
-    if tool.get("host"):
-        text += f" | Host: {tool['host']}"
+    if host_label and host_label != "-":
+        text += f" | Host: {host_label}"
 
     if settings.alert_webhook_type == "slack":
         payload = _slack_payload(title, text)

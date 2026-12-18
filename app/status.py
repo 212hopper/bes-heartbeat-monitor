@@ -29,8 +29,20 @@ def compute_status(tool: dict[str, Any], now: Optional[datetime] = None) -> str:
     return "red"
 
 
-def present(tool: dict[str, Any], now: Optional[datetime] = None) -> dict[str, Any]:
+def host_info(tool: dict[str, Any], names: dict[str, str]) -> tuple[Optional[str], Optional[str], str]:
+    """Return (ip, friendly_name, display_label) for a tool."""
+    if tool["type"] == "ping":
+        ip = tool["target_host"]
+        friendly = names.get(ip)
+        return ip, friendly, f"{friendly or ip}:{tool['target_port']}"
+    ip = tool.get("source_ip")
+    friendly = names.get(ip) if ip else None
+    return ip, friendly, friendly or ip or "-"
+
+
+def present(tool: dict[str, Any], names: dict[str, str], now: Optional[datetime] = None) -> dict[str, Any]:
     now = now or utc_now()
+    ip, friendly, label = host_info(tool, names)
     status = compute_status(tool, now)
     next_expected = tool["next_expected_utc"]
     if tool["type"] == "ping" and tool["last_check_utc"]:
@@ -40,7 +52,9 @@ def present(tool: dict[str, Any], now: Optional[datetime] = None) -> dict[str, A
         "name": tool["name"],
         "type": tool["type"],
         "status": status,
-        "host": tool["host"],
+        "host": label,
+        "host_ip": ip,
+        "host_name": friendly,
         "message": tool["message"],
         "last_seen_utc": tool["received_utc"],
         "reported_utc": tool["reported_utc"],

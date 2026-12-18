@@ -17,6 +17,7 @@ services:
       PING_FAIL_THRESHOLD: ${PING_FAIL_THRESHOLD:-3}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WEBHOOK_TYPE: ${ALERT_WEBHOOK_TYPE:-teams}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     volumes:
       - heartbeat_data:/data
     healthcheck:

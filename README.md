@@ -15,6 +15,18 @@ A central hub that shows the health of internally built tools running across the
 
 "Last seen" is the time the hub received the heartbeat, not the time the tool reported, so a wrong clock on the tool's server doesn't make it look late or early.
 
+## Hosts and friendly names
+
+The hub records the IP address each heartbeat comes from, so tools don't have to say where they run. If a tool moves to another server, its row shows the new host on its next heartbeat.
+
+Click **Hosts** in the top bar, or click any host in the table, to see every IP the hub knows about: heartbeat sources and ping monitor targets. Give an IP a friendly name (for example `Portainer 02`) and that name is shown in the table and in alerts instead of the raw address. The yellow number on the Hosts button counts IPs that are in use but not yet named.
+
+Things to know:
+
+- Tools must reach the hub directly. If traffic goes through NAT or a load balancer, every tool behind it shows the same IP. Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's IP.
+- A tool running on the same Docker host as the hub may show a Docker bridge address such as `172.18.0.1`. You can give that IP a friendly name like any other.
+- Older integrations that still send a `host` field keep working. The field is ignored.
+
 ## Deploying in Portainer
 
 1. In Portainer go to **Stacks > Add stack** and choose **Repository**.
@@ -47,6 +59,7 @@ docker compose up -d --build
 | `PING_FAIL_THRESHOLD` | `3` | Failed checks in a row before a ping monitor turns red |
 | `ALERT_WEBHOOK_URL` | empty | Teams (Workflows / Incoming Webhook) or Slack webhook URL. Leave empty to turn alerts off. |
 | `ALERT_WEBHOOK_TYPE` | `teams` | `teams` or `slack` |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Only needed behind a reverse proxy. Set it to the proxy's IP so the real tool IP is read from `X-Forwarded-For`. |
 
 Generate a key with:
 
@@ -63,7 +76,6 @@ Send a `POST` to `/api/heartbeat` at the end of every run, with the API key in t
   "name": "Invoice Sync",
   "current_utc": "2026-12-18T13:00:00Z",
   "next_expected_utc": "2026-12-18T13:15:00Z",
-  "host": "portainer-02",
   "message": "Processed 42 rows"
 }
 ```
@@ -73,7 +85,6 @@ Send a `POST` to `/api/heartbeat` at the end of every run, with the API key in t
 | `name` | Yes | Display name, max 100 chars. It is the unique key and is not case sensitive, so use the same name every time. |
 | `current_utc` | Yes | ISO 8601. Times with no timezone are treated as UTC. |
 | `next_expected_utc` | Yes | When you expect to send the next heartbeat. Must be later than `current_utc`. |
-| `host` | No | Server or stack name, max 100 chars |
 | `message` | No | Short status text, max 500 chars |
 
 Responses:
@@ -134,6 +145,9 @@ A failed heartbeat call should never break your tool. Wrap it in a try/except (o
 |--------|------|-------------|
 | `GET` | `/api/tools` | All tools with their computed status |
 | `POST` | `/api/monitors` | Add a ping monitor: `{"name", "host", "port"}` |
+| `GET` | `/api/hosts` | Known IP addresses, friendly names and the tools that use them |
+| `PUT` | `/api/hosts/{ip}` | Set a friendly name: `{"friendly_name": "Portainer 02"}` (use `null` to clear) |
+| `DELETE` | `/api/hosts/{ip}` | Forget a host and its friendly name |
 | `DELETE` | `/api/tools/{name}` | Remove a tool. A push tool comes back if it sends another heartbeat. |
 | `GET` | `/api/config` | Settings the dashboard displays (no secrets) |
 | `GET` | `/health` | Container healthcheck |

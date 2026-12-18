@@ -14,6 +14,7 @@
     </div>
     <div class="topbar-actions">
       <span id="clock" class="muted"></span>
+      <button id="hosts-btn" class="btn">Hosts <span id="unnamed-count" class="pill" hidden></span></button>
       <button id="add-btn" class="btn btn-accent">+ Add monitor</button>
     </div>
   </header>
@@ -53,12 +54,12 @@
         <p class="muted">
           Send a <code>POST</code> to <code><span class="origin"></span>/api/heartbeat</code> every run, with the global API key
           in the <code>X-API-Key</code> header. Tools appear automatically on their first heartbeat. Ask the hub owner for the key.
+          The hub records the IP address each heartbeat comes from, so moving a tool to another server updates the dashboard automatically.
         </p>
         <table class="fields">
           <tr><td><code>name</code></td><td>Required. Display name, unique per tool (max 100 chars).</td></tr>
           <tr><td><code>current_utc</code></td><td>Required. ISO 8601 UTC time of this heartbeat.</td></tr>
           <tr><td><code>next_expected_utc</code></td><td>Required. ISO 8601 UTC time you expect to send the next heartbeat.</td></tr>
-          <tr><td><code>host</code></td><td>Optional. Server or stack the tool runs on.</td></tr>
           <tr><td><code>message</code></td><td>Optional. Short status text (max 500 chars).</td></tr>
         </table>
 
@@ -66,7 +67,7 @@
 <pre><code>curl -X POST "<span class="origin"></span>/api/heartbeat" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: YOUR_API_KEY" \
-  -d '{"name":"Invoice Sync","current_utc":"2026-12-18T13:00:00Z","next_expected_utc":"2026-12-18T13:15:00Z","host":"portainer-02"}'</code></pre>
+  -d '{"name":"Invoice Sync","current_utc":"2026-12-18T13:00:00Z","next_expected_utc":"2026-12-18T13:15:00Z"}'</code></pre>
 
         <h3>Python</h3>
 <pre><code>import requests
@@ -80,7 +81,6 @@ requests.post(
         "name": "Invoice Sync",
         "current_utc": now.isoformat(),
         "next_expected_utc": (now + timedelta(minutes=15)).isoformat(),
-        "host": "portainer-02",
     },
     timeout=10,
 )</code></pre>
@@ -91,7 +91,6 @@ $body = @{
     name              = "Invoice Sync"
     current_utc       = $now.ToString("o")
     next_expected_utc = $now.AddMinutes(15).ToString("o")
-    host              = "portainer-02"
 } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "<span class="origin"></span>/api/heartbeat" `
     -Headers @{ "X-API-Key" = "YOUR_API_KEY" } -ContentType "application/json" -Body $body</code></pre>
@@ -114,6 +113,25 @@ Invoke-RestMethod -Method Post -Uri "<span class="origin"></span>/api/heartbeat"
         <button type="submit" class="btn btn-accent">Add</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="hosts-dialog" class="card dialog-wide">
+    <h2>Hosts</h2>
+    <p class="muted small">
+      IP addresses heartbeats have come from, plus ping monitor targets. Give an IP a friendly name and it is shown
+      everywhere instead of the raw address. If a tool moves server, its row picks up the new host on the next heartbeat.
+    </p>
+    <div class="hosts-table-wrap">
+      <table>
+        <thead>
+          <tr><th>IP address</th><th>Friendly name</th><th>Tools</th><th>Last heartbeat</th><th></th></tr>
+        </thead>
+        <tbody id="hosts-body"></tbody>
+      </table>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="hosts-close" class="btn">Close</button>
+    </div>
   </dialog>
 
   <script src="/app.js"></script>

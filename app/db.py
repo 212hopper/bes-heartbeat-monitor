@@ -26,7 +26,18 @@ CREATE TABLE IF NOT EXISTS tools (
     last_alert_state     TEXT,
     created_utc          TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS hosts (
+    ip                TEXT PRIMARY KEY,
+    friendly_name     TEXT,
+    first_seen_utc    TEXT NOT NULL,
+    last_heartbeat_utc TEXT
+);
 """
+
+MIGRATIONS = {
+    "tools": {"source_ip": "TEXT"},
+}
 
 
 def utc_now() -> datetime:
@@ -55,6 +66,15 @@ def init_db() -> None:
     with _lock:
         _conn.execute("PRAGMA journal_mode=WAL")
         _conn.executescript(SCHEMA)
+        for table, columns in MIGRATIONS.items():
+            existing = {r["name"] for r in _conn.execute(f"PRAGMA table_info({table})")}
+            for column, ddl in columns.items():
+                if column not in existing:
+                    _conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        _conn.execute(
+            "INSERT OR IGNORE INTO hosts (ip, first_seen_utc) "
+            "SELECT DISTINCT target_host, created_utc FROM tools WHERE type = 'ping'"
+        )
         _conn.commit()
 
 
@@ -96,24 +116,32 @@ def upsert_push(
     name: str,
     reported_utc: datetime,
     next_expected_utc: datetime,
-    host: Optional[str],
+    source_ip: Optional[str],
     message: Optional[str],
 ) -> None:
     now = to_iso(utc_now())
     _execute(
         """
-        INSERT INTO tools (name, type, host, message, reported_utc, next_expected_utc, received_utc, created_utc)
+        INSERT INTO tools (name, type, source_ip, message, reported_utc, next_expected_utc, received_utc, created_utc)
         VALUES (?, 'push', ?, ?, ?, ?, ?, ?)
         ON CONFLICT(name) DO UPDATE SET
-            host = excluded.host,
+            source_ip = excluded.source_ip,
             message = excluded.message,
             reported_utc = excluded.reported_utc,
             next_expected_utc = excluded.next_expected_utc,
             received_utc = excluded.received_utc
         WHERE tools.type = 'push'
         """,
-        (name, host, message, to_iso(reported_utc), to_iso(next_expected_utc), now, now),
+        (name, source_ip, message, to_iso(reported_utc), to_iso(next_expected_utc), now, now),
     )
+    if source_ip:
+        _execute(
+            """
+            INSERT INTO hosts (ip, first_seen_utc, last_heartbeat_utc) VALUES (?, ?, ?)
+            ON CONFLICT(ip) DO UPDATE SET last_heartbeat_utc = excluded.last_heartbeat_utc
+            """,
+            (source_ip, now, now),
+        )
 
 
 def insert_ping(name: str, target_host: str, target_port: int) -> bool:
@@ -124,6 +152,10 @@ def insert_ping(name: str, target_host: str, target_port: int) -> bool:
             VALUES (?, 'ping', ?, ?, ?, ?)
             """,
             (name, f"{target_host}:{target_port}", target_host, target_port, to_iso(utc_now())),
+        )
+        _execute(
+            "INSERT OR IGNORE INTO hosts (ip, first_seen_utc) VALUES (?, ?)",
+            (target_host, to_iso(utc_now())),
         )
         return True
     except sqlite3.IntegrityError:
@@ -158,3 +190,32 @@ def set_alert_state(name: str, state: Optional[str]) -> None:
 
 def delete_tool(name: str) -> bool:
     return _execute("DELETE FROM tools WHERE name = ?", (name,)).rowcount > 0
+
+
+def host_names() -> dict[str, str]:
+    rows = _query("SELECT ip, friendly_name FROM hosts WHERE friendly_name IS NOT NULL AND friendly_name != ''")
+    return {r["ip"]: r["friendly_name"] for r in rows}
+
+
+def list_hosts() -> list[dict[str, Any]]:
+    return _query(
+        """
+        SELECT h.ip, h.friendly_name, h.first_seen_utc, h.last_heartbeat_utc,
+            (SELECT COUNT(*) FROM tools t
+             WHERE (t.type = 'push' AND t.source_ip = h.ip)
+                OR (t.type = 'ping' AND t.target_host = h.ip)) AS tool_count,
+            (SELECT GROUP_CONCAT(t.name, ', ') FROM tools t
+             WHERE (t.type = 'push' AND t.source_ip = h.ip)
+                OR (t.type = 'ping' AND t.target_host = h.ip)) AS tool_names
+        FROM hosts h
+        ORDER BY h.friendly_name IS NULL OR h.friendly_name = '' DESC, h.ip
+        """
+    )
+
+
+def set_host_name(ip: str, friendly_name: Optional[str]) -> bool:
+    return _execute("UPDATE hosts SET friendly_name = ? WHERE ip = ?", (friendly_name or None, ip)).rowcount > 0
+
+
+def delete_host(ip: str) -> bool:
+    return _execute("DELETE FROM hosts WHERE ip = ?", (ip,)).rowcount > 0

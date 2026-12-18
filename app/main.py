@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -59,7 +59,6 @@ class HeartbeatIn(BaseModel):
     name: str
     current_utc: datetime
     next_expected_utc: datetime
-    host: Optional[str] = Field(default=None, max_length=100)
     message: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("name")
@@ -98,6 +97,24 @@ class MonitorIn(BaseModel):
         return value
 
 
+class HostNameIn(BaseModel):
+    friendly_name: Optional[str] = Field(default=None, max_length=100)
+
+    @field_validator("friendly_name")
+    @classmethod
+    def validate_friendly_name(cls, value: Optional[str]) -> Optional[str]:
+        return value.strip() or None if value else None
+
+
+def _client_ip(request: Request) -> Optional[str]:
+    if not request.client:
+        return None
+    ip = request.client.host
+    if ip.startswith("::ffff:"):
+        ip = ip[7:]
+    return ip
+
+
 def _require_key(x_api_key: Optional[str]) -> None:
     if not x_api_key or not secrets.compare_digest(x_api_key.encode(), settings.api_key.encode()):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
@@ -121,20 +138,32 @@ def get_config():
 
 
 @app.post("/api/heartbeat")
-def heartbeat(body: HeartbeatIn, background: BackgroundTasks, x_api_key: Optional[str] = Header(default=None)):
+def heartbeat(
+    body: HeartbeatIn,
+    request: Request,
+    background: BackgroundTasks,
+    x_api_key: Optional[str] = Header(default=None),
+):
     _require_key(x_api_key)
     existing = db.get_tool(body.name)
     if existing and existing["type"] == "ping":
         raise HTTPException(status_code=409, detail=f"'{body.name}' is a ping monitor; choose a different name")
-    db.upsert_push(body.name, body.current_utc, body.next_expected_utc, body.host, body.message)
+    source_ip = _client_ip(request)
+    db.upsert_push(body.name, body.current_utc, body.next_expected_utc, source_ip, body.message)
     background.add_task(evaluate_tool, body.name)
-    return {"status": "accepted", "name": body.name, "received_utc": db.to_iso(db.utc_now())}
+    return {
+        "status": "accepted",
+        "name": body.name,
+        "source_ip": source_ip,
+        "received_utc": db.to_iso(db.utc_now()),
+    }
 
 
 @app.get("/api/tools")
 def list_tools():
     now = db.utc_now()
-    tools = [present(t, now) for t in db.list_tools()]
+    names = db.host_names()
+    tools = [present(t, names, now) for t in db.list_tools()]
     tools.sort(key=lambda t: (STATUS_ORDER.get(t["status"], 9), t["name"].lower()))
     return {"generated_utc": db.to_iso(now), "tools": tools}
 
@@ -152,6 +181,25 @@ def remove_tool(name: str):
     if not db.delete_tool(name):
         raise HTTPException(status_code=404, detail=f"No tool named '{name}'")
     return {"status": "deleted", "name": name}
+
+
+@app.get("/api/hosts")
+def list_hosts():
+    return {"hosts": db.list_hosts()}
+
+
+@app.put("/api/hosts/{ip}")
+def name_host(ip: str, body: HostNameIn):
+    if not db.set_host_name(ip, body.friendly_name):
+        raise HTTPException(status_code=404, detail=f"No host with IP '{ip}'")
+    return {"status": "updated", "ip": ip, "friendly_name": body.friendly_name}
+
+
+@app.delete("/api/hosts/{ip}")
+def remove_host(ip: str):
+    if not db.delete_host(ip):
+        raise HTTPException(status_code=404, detail=f"No host with IP '{ip}'")
+    return {"status": "deleted", "ip": ip}
 
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
