@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import db
+from . import db, netmap
 from .checker import check_and_evaluate_ping, evaluate_tool, run_forever
 from .config import settings
 from .status import STATUS_ORDER, present
@@ -25,6 +25,7 @@ HOSTNAME_RE = re.compile(r"^[A-Za-z0-9.\-:\[\]]+$")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.init_db()
+    logging.getLogger("heartbeat.netmap").info(netmap.describe())
     task = asyncio.create_task(run_forever())
     try:
         yield
@@ -123,7 +124,7 @@ def _client_ip(request: Request) -> Optional[str]:
     ip = request.client.host
     if ip.startswith("::ffff:"):
         ip = ip[7:]
-    return ip
+    return netmap.remap(ip)
 
 
 def _require_key(x_api_key: Optional[str]) -> None:

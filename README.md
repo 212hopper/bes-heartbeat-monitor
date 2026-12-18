@@ -24,7 +24,7 @@ Click **Hosts** in the top bar, or click any host in the table, to see every IP 
 Things to know:
 
 - Tools must reach the hub directly. If traffic goes through NAT or a load balancer, every tool behind it shows the same IP. Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's IP.
-- A tool running on the same Docker host as the hub may show a Docker bridge address such as `172.18.0.1`. You can give that IP a friendly name like any other.
+- Tools running on the same server as the hub reach it through Docker, so they arrive from the gateway of the hub's Docker network (for example `172.18.0.1`). The hub detects this gateway at startup and records those heartbeats as the IP in `HUB_HOST`, so they group with that server's other tools. Set `LOCAL_HOST_IP` if `HUB_HOST` is a DNS name. If some local tools still show a Docker address, add it (or a range such as `172.16.0.0/12`) to `LOCAL_SOURCE_IPS`. The startup log shows which addresses are being remapped.
 - Older integrations that still send a `host` field keep working. The field is ignored.
 
 ## Deploying in Portainer
@@ -53,6 +53,8 @@ docker compose up -d --build
 | `API_KEY` | (required) | Global key that tools send in the `X-API-Key` header. The app will not start without it. |
 | `SHOW_API_KEY` | `false` | `true` shows the API key in the dashboard's integration section, code examples and AI agent prompt. Only use it on internal deployments. `false` shows a placeholder. |
 | `HUB_HOST` | empty | IP or DNS name of the server running the hub, as the tools reach it. Combined with `PORT` to build the API URL in the dashboard's integration instructions (for example `http://10.0.0.10:3010`). You can also give a full URL such as `https://heartbeat.example.com`. If empty, the dashboard uses the address in your browser. |
+| `LOCAL_HOST_IP` | host part of `HUB_HOST` | IP recorded for tools running on the same server as the hub |
+| `LOCAL_SOURCE_IPS` | empty | Extra comma-separated IPs or CIDRs to treat as "this server", on top of the auto-detected Docker gateway |
 | `PORT` | `3010` | Host port to publish |
 | `GRACE_MINUTES` | `15` | Minutes past `next_expected_utc` before a push tool turns red |
 | `CHECK_INTERVAL_SECONDS` | `60` | How often ping checks and alert evaluation run |
