@@ -102,15 +102,16 @@ Invoke-RestMethod -Method Post -Uri "<span class="origin"></span>/api/heartbeat"
 
   <dialog id="add-dialog" class="card">
     <form id="add-form" method="dialog">
-      <h2>Add ping monitor</h2>
+      <h2 id="add-title">Add ping monitor</h2>
       <p class="muted small">For hosted tools without a run schedule. The hub checks that the TCP port accepts connections.</p>
       <label>Name<input name="name" required maxlength="100" placeholder="Reporting Portal"></label>
       <label>IP address or hostname<input name="host" required maxlength="253" placeholder="10.0.0.25"></label>
       <label>Port<input name="port" type="number" required min="1" max="65535" placeholder="443"></label>
+      <label>Link URL (optional)<input name="url" maxlength="500" placeholder="Defaults to http://ip:port"></label>
       <div id="add-error" class="form-error" hidden></div>
       <div class="dialog-actions">
         <button type="button" id="add-cancel" class="btn">Cancel</button>
-        <button type="submit" class="btn btn-accent">Add</button>
+        <button type="submit" id="add-submit" class="btn btn-accent">Add</button>
       </div>
     </form>
   </dialog>

@@ -67,6 +67,34 @@ Generate a key with:
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
+## Teams alerts and threaded replies
+
+By default each alert is a new post in the channel. The recovered post says when the down alert was raised and how long ago, but it isn't linked to the down post.
+
+The hub can post the recovered message as a reply under the original down post. To get that, edit the Teams workflow so it returns the ID of the card it posts. A standard Workflows webhook replies `202` with no body, so the hub has nothing to reply to until you make this change. Until then alerts keep working as separate posts.
+
+The hub adds these fields to every Teams payload, next to the usual `attachments`:
+
+| Field | Value |
+|-------|-------|
+| `toolName` | Tool name |
+| `state` | `down` or `recovered` |
+| `replyToMessageId` | ID of the original down post, or empty |
+
+Edit the workflow (Teams: **Workflows > your flow > Edit**, or in Power Automate) as follows:
+
+1. Keep the **When a Teams webhook request is received** trigger.
+2. Add a **Condition**: `empty(triggerBody()?['replyToMessageId'])` is equal to `true`.
+3. **If yes** (new down alert):
+   - **Post card in a chat or channel**: post in a channel, pick the team and channel. Adaptive Card: `triggerBody()?['attachments'][0]['content']`
+   - **Response**: status code `200`, add a header `MessageId` with the **Message ID** output from the step above.
+4. **If no** (recovery for an existing alert):
+   - **Reply with an adaptive card in a channel**: same team and channel. Message ID: `triggerBody()?['replyToMessageId']`. Adaptive Card: `triggerBody()?['attachments'][0]['content']`
+   - **Response**: status code `200`.
+5. Save. The webhook URL stays the same.
+
+The hub reads the ID from the `MessageId` header, from a JSON body `{"messageId": "..."}`, or from a body that contains only the ID. Slack incoming webhooks don't return message IDs, so Slack alerts are always separate posts.
+
 ## Integration guide for tool makers
 
 Send a `POST` to `/api/heartbeat` at the end of every run, with the API key in the `X-API-Key` header.
@@ -144,7 +172,8 @@ A failed heartbeat call should never break your tool. Wrap it in a try/except (o
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/tools` | All tools with their computed status |
-| `POST` | `/api/monitors` | Add a ping monitor: `{"name", "host", "port"}` |
+| `POST` | `/api/monitors` | Add a ping monitor: `{"name", "host", "port", "url"}`. `url` is optional. It's the link behind the tool's name on the dashboard, and defaults to `http://host:port` (`https://` on port 443). |
+| `PUT` | `/api/monitors/{name}` | Edit a ping monitor's name, host or port (same body). Changing the host or port resets its check history. |
 | `GET` | `/api/hosts` | Known IP addresses, friendly names and the tools that use them |
 | `PUT` | `/api/hosts/{ip}` | Set a friendly name: `{"friendly_name": "Portainer 02"}` (use `null` to clear) |
 | `DELETE` | `/api/hosts/{ip}` | Forget a host and its friendly name |

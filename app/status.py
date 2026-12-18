@@ -40,6 +40,22 @@ def host_info(tool: dict[str, Any], names: dict[str, str]) -> tuple[Optional[str
     return ip, friendly, friendly or ip or "-"
 
 
+def link_url(tool: dict[str, Any]) -> Optional[str]:
+    if tool["type"] != "ping":
+        return None
+    if tool.get("link_url"):
+        return tool["link_url"]
+    host = tool["target_host"]
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    port = tool["target_port"]
+    if port == 443:
+        return f"https://{host}"
+    if port == 80:
+        return f"http://{host}"
+    return f"http://{host}:{port}"
+
+
 def present(tool: dict[str, Any], names: dict[str, str], now: Optional[datetime] = None) -> dict[str, Any]:
     now = now or utc_now()
     ip, friendly, label = host_info(tool, names)
@@ -55,6 +71,10 @@ def present(tool: dict[str, Any], names: dict[str, str], now: Optional[datetime]
         "host": label,
         "host_ip": ip,
         "host_name": friendly,
+        "target_host": tool["target_host"],
+        "target_port": tool["target_port"],
+        "link_url_override": tool.get("link_url"),
+        "link_url": link_url(tool),
         "message": tool["message"],
         "last_seen_utc": tool["received_utc"],
         "reported_utc": tool["reported_utc"],

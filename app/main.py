@@ -82,11 +82,22 @@ class MonitorIn(BaseModel):
     name: str
     host: str = Field(max_length=253)
     port: int = Field(ge=1, le=65535)
+    url: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("name")
     @classmethod
     def validate_name(cls, value: str) -> str:
         return _clean_name(value)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: Optional[str]) -> Optional[str]:
+        value = (value or "").strip()
+        if not value:
+            return None
+        if not re.match(r"^https?://[^\s]+$", value, re.IGNORECASE):
+            raise ValueError("link URL must start with http:// or https://")
+        return value
 
     @field_validator("host")
     @classmethod
@@ -170,10 +181,21 @@ def list_tools():
 
 @app.post("/api/monitors", status_code=201)
 def add_monitor(body: MonitorIn, background: BackgroundTasks):
-    if not db.insert_ping(body.name, body.host, body.port):
+    if not db.insert_ping(body.name, body.host, body.port, body.url):
         raise HTTPException(status_code=409, detail=f"A tool named '{body.name}' already exists")
     background.add_task(check_and_evaluate_ping, body.name)
     return {"status": "created", "name": body.name}
+
+
+@app.put("/api/monitors/{name:path}")
+def edit_monitor(name: str, body: MonitorIn, background: BackgroundTasks):
+    result = db.update_ping(name, body.name, body.host, body.port, body.url)
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail=f"No ping monitor named '{name}'")
+    if result == "conflict":
+        raise HTTPException(status_code=409, detail=f"A tool named '{body.name}' already exists")
+    background.add_task(check_and_evaluate_ping, body.name)
+    return {"status": "updated", "name": body.name}
 
 
 @app.delete("/api/tools/{name:path}")

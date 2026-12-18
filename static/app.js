@@ -1,6 +1,8 @@
 const REFRESH_MS = 30000;
 let config = { grace_minutes: 15, check_interval_seconds: 60, ping_fail_threshold: 3, alerts_enabled: false };
 let lastRefresh = null;
+let toolsByName = {};
+let editingName = null;
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -49,17 +51,23 @@ function renderRow(t) {
   return `
     <tr class="row-${t.status}">
       <td><span class="dot dot-${t.status}" title="${t.status}"></span></td>
-      <td><span class="name">${escapeHtml(t.name)}</span></td>
+      <td>${t.link_url
+        ? `<a class="name tool-link" href="${escapeHtml(t.link_url)}" target="_blank" rel="noopener" title="Open ${escapeHtml(t.link_url)}">${escapeHtml(t.name)}</a>`
+        : `<span class="name">${escapeHtml(t.name)}</span>`}</td>
       <td><span class="badge badge-${t.type}">${t.type.toUpperCase()}</span></td>
       <td>${hostCell(t)}</td>
       <td>${lastSeen}</td>
       <td>${timeCell(t.next_expected_utc, latency)}</td>
       <td class="message">${escapeHtml(t.message || "")}</td>
-      <td class="col-actions"><button class="btn btn-remove" data-name="${escapeHtml(t.name)}">Remove</button></td>
+      <td class="col-actions">
+        ${t.type === "ping" ? `<button class="btn btn-small btn-edit" data-name="${escapeHtml(t.name)}">Edit</button>` : ""}
+        <button class="btn btn-remove" data-name="${escapeHtml(t.name)}">Remove</button>
+      </td>
     </tr>`;
 }
 
 function render(tools) {
+  toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]));
   const counts = { green: 0, amber: 0, red: 0 };
   tools.forEach((t) => { if (counts[t.status] !== undefined) counts[t.status]++; });
   $("#count-total").textContent = tools.length;
@@ -120,24 +128,39 @@ function errorText(data) {
   return data.detail.map((d) => `${d.loc ? d.loc[d.loc.length - 1] : "field"}: ${d.msg}`).join("; ");
 }
 
+function openMonitorDialog(tool) {
+  const form = $("#add-form");
+  form.reset();
+  $("#add-error").hidden = true;
+  editingName = tool ? tool.name : null;
+  $("#add-title").textContent = tool ? "Edit ping monitor" : "Add ping monitor";
+  $("#add-submit").textContent = tool ? "Save" : "Add";
+  if (tool) {
+    form.elements.name.value = tool.name;
+    form.elements.host.value = tool.target_host;
+    form.elements.port.value = tool.target_port;
+    form.elements.url.value = tool.link_url_override || "";
+  }
+  $("#add-dialog").showModal();
+}
+
 function setupDialog() {
   const dialog = $("#add-dialog");
   const form = $("#add-form");
   const errorBox = $("#add-error");
 
-  $("#add-btn").addEventListener("click", () => {
-    form.reset();
-    errorBox.hidden = true;
-    dialog.showModal();
-  });
+  $("#add-btn").addEventListener("click", () => openMonitorDialog(null));
   $("#add-cancel").addEventListener("click", () => dialog.close());
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
-    const payload = { name: fd.get("name"), host: fd.get("host"), port: Number(fd.get("port")) };
-    const res = await fetch("/api/monitors", {
-      method: "POST",
+    const payload = {
+      name: fd.get("name"), host: fd.get("host"), port: Number(fd.get("port")), url: fd.get("url") || null,
+    };
+    const url = editingName ? `/api/monitors/${encodeURIComponent(editingName)}` : "/api/monitors";
+    const res = await fetch(url, {
+      method: editingName ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
@@ -236,6 +259,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#tools-body").addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-remove");
     if (btn) removeTool(btn.dataset.name);
+    const edit = e.target.closest(".btn-edit");
+    if (edit && toolsByName[edit.dataset.name]) openMonitorDialog(toolsByName[edit.dataset.name]);
     const link = e.target.closest(".host-link");
     if (link) { e.preventDefault(); openHosts(link.dataset.ip); }
   });

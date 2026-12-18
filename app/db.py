@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS hosts (
 """
 
 MIGRATIONS = {
-    "tools": {"source_ip": "TEXT"},
+    "tools": {"source_ip": "TEXT", "alert_message_id": "TEXT", "alert_down_utc": "TEXT", "link_url": "TEXT"},
 }
 
 
@@ -144,14 +144,14 @@ def upsert_push(
         )
 
 
-def insert_ping(name: str, target_host: str, target_port: int) -> bool:
+def insert_ping(name: str, target_host: str, target_port: int, link_url: Optional[str] = None) -> bool:
     try:
         _execute(
             """
-            INSERT INTO tools (name, type, host, target_host, target_port, created_utc)
-            VALUES (?, 'ping', ?, ?, ?, ?)
+            INSERT INTO tools (name, type, host, target_host, target_port, link_url, created_utc)
+            VALUES (?, 'ping', ?, ?, ?, ?, ?)
             """,
-            (name, f"{target_host}:{target_port}", target_host, target_port, to_iso(utc_now())),
+            (name, f"{target_host}:{target_port}", target_host, target_port, link_url, to_iso(utc_now())),
         )
         _execute(
             "INSERT OR IGNORE INTO hosts (ip, first_seen_utc) VALUES (?, ?)",
@@ -160,6 +160,39 @@ def insert_ping(name: str, target_host: str, target_port: int) -> bool:
         return True
     except sqlite3.IntegrityError:
         return False
+
+
+def update_ping(
+    old_name: str, name: str, target_host: str, target_port: int, link_url: Optional[str] = None
+) -> str:
+    """Returns 'ok', 'not_found' or 'conflict'."""
+    current = get_tool(old_name)
+    if current is None or current["type"] != "ping":
+        return "not_found"
+    clash = get_tool(name)
+    if clash is not None and clash["name"].lower() != current["name"].lower():
+        return "conflict"
+
+    target_changed = (current["target_host"], current["target_port"]) != (target_host, target_port)
+    if target_changed:
+        _execute(
+            """
+            UPDATE tools SET name = ?, host = ?, target_host = ?, target_port = ?,
+                last_check_utc = NULL, received_utc = NULL, last_latency_ms = NULL,
+                consecutive_failures = 0, message = NULL, last_alert_state = NULL,
+                alert_message_id = NULL, alert_down_utc = NULL
+            WHERE name = ?
+            """,
+            (name, f"{target_host}:{target_port}", target_host, target_port, current["name"]),
+        )
+        _execute(
+            "INSERT OR IGNORE INTO hosts (ip, first_seen_utc) VALUES (?, ?)",
+            (target_host, to_iso(utc_now())),
+        )
+    else:
+        _execute("UPDATE tools SET name = ? WHERE name = ?", (name, current["name"]))
+    _execute("UPDATE tools SET link_url = ? WHERE name = ?", (link_url, name))
+    return "ok"
 
 
 def record_ping_result(name: str, ok: bool, latency_ms: Optional[float], message: str) -> None:
@@ -184,8 +217,15 @@ def record_ping_result(name: str, ok: bool, latency_ms: Optional[float], message
         )
 
 
-def set_alert_state(name: str, state: Optional[str]) -> None:
-    _execute("UPDATE tools SET last_alert_state = ? WHERE name = ?", (state, name))
+def set_alert_state(name: str, state: Optional[str], down_utc: Optional[str] = None) -> None:
+    _execute(
+        "UPDATE tools SET last_alert_state = ?, alert_down_utc = ?, alert_message_id = NULL WHERE name = ?",
+        (state, down_utc, name),
+    )
+
+
+def set_alert_message_id(name: str, message_id: str) -> None:
+    _execute("UPDATE tools SET alert_message_id = ? WHERE name = ?", (message_id, name))
 
 
 def delete_tool(name: str) -> bool:
