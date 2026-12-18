@@ -51,6 +51,7 @@ docker compose up -d --build
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `API_KEY` | (required) | Global key that tools send in the `X-API-Key` header. The app will not start without it. |
+| `SHOW_API_KEY` | `false` | `true` shows the API key in the dashboard's integration section, code examples and AI agent prompt. Only use it on internal deployments. `false` shows a placeholder. |
 | `HUB_HOST` | empty | IP or DNS name of the server running the hub, as the tools reach it. Combined with `PORT` to build the API URL in the dashboard's integration instructions (for example `http://10.0.0.10:3010`). You can also give a full URL such as `https://heartbeat.example.com`. If empty, the dashboard uses the address in your browser. |
 | `PORT` | `3010` | Host port to publish |
 | `GRACE_MINUTES` | `15` | Minutes past `next_expected_utc` before a push tool turns red |
@@ -96,6 +97,8 @@ Edit the workflow (Teams: **Workflows > your flow > Edit**, or in Power Automate
 The hub reads the ID from the `MessageId` header, from a JSON body `{"messageId": "..."}`, or from a body that contains only the ID. Slack incoming webhooks don't return message IDs, so Slack alerts are always separate posts.
 
 ## Integration guide for tool makers
+
+**Using an AI coding agent?** Open the dashboard, expand **How to integrate a tool** and use the **AI agent prompt** section. Enter the tool's display name and interval if you know them, click **Copy prompt**, and paste it into the agent in your app's repository. The prompt includes this hub's URL, the key when `SHOW_API_KEY=true`, the exact payload, the timing rules and the error-handling requirements.
 
 Send a `POST` to `/api/heartbeat` at the end of every run, with the API key in the `X-API-Key` header.
 

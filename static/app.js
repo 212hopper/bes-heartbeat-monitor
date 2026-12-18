@@ -2,6 +2,9 @@ const REFRESH_MS = 30000;
 let config = { grace_minutes: 15, check_interval_seconds: 60, ping_fail_threshold: 3, alerts_enabled: false };
 let lastRefresh = null;
 let toolsByName = {};
+let allTools = [];
+let hostFilter = "";
+let statusFilter = "";
 let editingName = null;
 
 const $ = (sel) => document.querySelector(sel);
@@ -66,20 +69,87 @@ function renderRow(t) {
     </tr>`;
 }
 
+function renderHostFilter(tools) {
+  const select = $("#host-filter");
+  const hosts = new Map();
+  tools.forEach((t) => {
+    if (!t.host_ip) return;
+    const entry = hosts.get(t.host_ip) || { label: t.host_name || t.host_ip, count: 0, red: 0 };
+    entry.count++;
+    if (t.status === "red") entry.red++;
+    hosts.set(t.host_ip, entry);
+  });
+  if (hostFilter && !hosts.has(hostFilter)) hosts.set(hostFilter, { label: hostFilter, count: 0, red: 0 });
+
+  const sorted = [...hosts.entries()].sort((a, b) => a[1].label.localeCompare(b[1].label));
+  select.innerHTML = `<option value="">All servers (${tools.length})</option>` + sorted.map(([ip, h]) => {
+    const extra = h.label !== ip ? ` - ${ip}` : "";
+    const down = h.red ? `, ${h.red} down` : "";
+    return `<option value="${escapeHtml(ip)}">${escapeHtml(h.label)}${escapeHtml(extra)} (${h.count}${down})</option>`;
+  }).join("");
+  select.value = hostFilter;
+  $("#clear-filter").hidden = !hostFilter;
+}
+
 function render(tools) {
+  allTools = tools;
   toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]));
+  renderHostFilter(tools);
+
+  const onHost = hostFilter ? tools.filter((t) => t.host_ip === hostFilter) : tools;
   const counts = { green: 0, amber: 0, red: 0 };
-  tools.forEach((t) => { if (counts[t.status] !== undefined) counts[t.status]++; });
-  $("#count-total").textContent = tools.length;
+  onHost.forEach((t) => { if (counts[t.status] !== undefined) counts[t.status]++; });
+  $("#count-total").textContent = onHost.length;
   $("#count-green").textContent = counts.green;
   $("#count-amber").textContent = counts.amber;
   $("#count-red").textContent = counts.red;
+  document.querySelectorAll(".stat[data-status]").forEach((el) => {
+    el.classList.toggle("stat-active", el.dataset.status === statusFilter);
+  });
 
-  $("#tools-body").innerHTML = tools.length
-    ? tools.map(renderRow).join("")
-    : `<tr><td colspan="8" class="empty">No tools yet. They appear automatically on their first heartbeat, or add a ping monitor.</td></tr>`;
+  const visible = statusFilter ? onHost.filter((t) => t.status === statusFilter) : onHost;
+  const statusWord = { green: "healthy", amber: "overdue", red: "down" }[statusFilter];
+  let empty = "No tools yet. They appear automatically on their first heartbeat, or add a ping monitor.";
+  if (hostFilter && statusWord) empty = `No ${statusWord} tools on this server.`;
+  else if (hostFilter) empty = "No tools on this server.";
+  else if (statusWord) empty = `No ${statusWord} tools.`;
+  $("#tools-body").innerHTML = visible.length
+    ? visible.map(renderRow).join("")
+    : `<tr><td colspan="8" class="empty">${empty}</td></tr>`;
 
-  document.title = counts.red ? `(${counts.red} down) Heartbeat Monitor` : "Heartbeat Monitor";
+  const totalRed = tools.filter((t) => t.status === "red").length;
+  document.title = totalRed ? `(${totalRed} down) Heartbeat Monitor` : "Heartbeat Monitor";
+}
+
+function syncFilterUrl() {
+  const url = new URL(window.location.href);
+  if (hostFilter) url.searchParams.set("host", hostFilter);
+  else url.searchParams.delete("host");
+  if (statusFilter) url.searchParams.set("status", statusFilter);
+  else url.searchParams.delete("status");
+  history.replaceState(null, "", url);
+  render(allTools);
+}
+
+function setHostFilter(ip) {
+  hostFilter = ip || "";
+  syncFilterUrl();
+}
+
+function setStatusFilter(status) {
+  statusFilter = status && status !== statusFilter ? status : "";
+  syncFilterUrl();
+}
+
+function setupHostFilter() {
+  const params = new URLSearchParams(window.location.search);
+  hostFilter = params.get("host") || "";
+  statusFilter = ["green", "amber", "red"].includes(params.get("status")) ? params.get("status") : "";
+  $("#host-filter").addEventListener("change", (e) => setHostFilter(e.target.value));
+  $("#clear-filter").addEventListener("click", () => setHostFilter(""));
+  document.querySelectorAll(".stat[data-status]").forEach((el) => {
+    el.addEventListener("click", () => setStatusFilter(el.dataset.status));
+  });
 }
 
 function renderFooter() {
@@ -251,6 +321,139 @@ function setupHosts() {
   });
 }
 
+function buildAgentPrompt(apiBase) {
+  const url = `${apiBase}/api/heartbeat`;
+  const name = $("#agent-name").value.trim();
+  const interval = parseInt($("#agent-interval").value, 10);
+  const grace = config.grace_minutes;
+  const keyLine = config.api_key
+    ? `\`${config.api_key}\``
+    : "NOT PROVIDED. Ask the user for it. Never invent one.";
+  const nameLine = name
+    ? `Use exactly: \`${name}\``
+    : "Not decided yet. Propose a short, human-readable name based on what this app does, and confirm it with the user before finishing.";
+  const intervalLine = Number.isFinite(interval) && interval > 0
+    ? `The user says this app runs, or should heartbeat, every ${interval} minute(s). Use that interval.`
+    : "Not given. Work it out from the code (cron expressions, schedulers, sleep loops, Portainer/compose config). If it's ambiguous, ask the user rather than guessing.";
+
+  return `# Task: add a heartbeat to this application for the BES Heartbeat Monitor
+
+This application must report to an internal monitoring hub that shows a live dashboard of tools and alerts the team in Microsoft Teams when a tool goes quiet. Implement the integration below exactly as specified. Where something is marked "ask the user", stop and ask. Don't assume.
+
+## 1. API contract (fixed: do not change field names or formats)
+
+POST ${url}
+Headers:
+  Content-Type: application/json
+  X-API-Key: <API key, see section 4>
+
+JSON body:
+  name               string, required, max 100 chars. Dashboard display name and the tool's unique ID (case-insensitive). Must be IDENTICAL on every call.
+  current_utc        string, required. Current time in ISO 8601 UTC, e.g. "2026-12-18T13:00:00Z".
+  next_expected_utc  string, required. ISO 8601 UTC time when this app will send its NEXT heartbeat. Must be later than current_utc.
+  message            string, optional, max 500 chars. Short human-readable status, e.g. "Processed 42 rows". Omit if there's nothing useful to say.
+
+Do NOT send hostname, IP or any other fields. The hub records the caller's IP itself.
+
+Responses:
+  200  accepted
+  401  missing or wrong API key: configuration error, log it clearly
+  409  name already used by a ping monitor: tell the user, a different name is needed
+  422  validation error: the response body explains which field is wrong
+
+## 2. How the hub judges health (this decides next_expected_utc)
+
+- Green until next_expected_utc.
+- Amber for up to ${grace} minutes after it.
+- Red, plus a Teams alert, after that. The next heartbeat clears it.
+
+So next_expected_utc = the time the next heartbeat will REALISTICALLY be sent. Don't pad it by hours (that hides outages) and don't make it shorter than the real interval (that causes false alerts). The ${grace}-minute grace already covers small delays.
+
+## 3. Where in the code to send it
+
+First work out how this app runs, then use the matching pattern:
+
+A) Scheduled job (cron, scheduler, loop that does work every N minutes):
+   Send ONE heartbeat at the END of each SUCCESSFUL run, with next_expected_utc = now + N minutes.
+   Do NOT send when the run fails. Missing heartbeats are how failures become visible.
+
+B) Long-running service (web app, API, bot, worker, dashboard):
+   Start a background timer/thread/task that sends every 5 minutes, with next_expected_utc = now + 5 minutes.
+   Send one heartbeat at startup as well. If the app has a cheap internal health signal (main loop alive, DB reachable), only send when it's healthy.
+
+C) Irregular or event-driven runs:
+   Use the longest normal gap between runs as N. If that's unclear, ask the user.
+
+Interval for this app: ${intervalLine}
+
+## 4. Configuration
+
+- Read these from environment variables, following the project's existing config pattern:
+    HEARTBEAT_URL      default: ${url}
+    HEARTBEAT_API_KEY  the API key
+    HEARTBEAT_NAME     the display name
+- API key: ${keyLine}
+  Do NOT hard-code the key in source files. Put it in the environment, add the variables with placeholder values to .env.example (or the equivalent), and add them to docker-compose.yml under environment: if the project has one. The app is deployed as a Portainer stack, so the user will set the real values there.
+- Tool display name: ${nameLine}
+- If HEARTBEAT_API_KEY is empty or unset, skip heartbeats and log that once at startup, so local development still works.
+
+## 5. Implementation rules
+
+- The heartbeat must NEVER break, block or slow the app. Use a 10 second timeout, catch every exception, log a warning and carry on. No unbounded retries. At most one quick retry.
+- For services (pattern B), send from the background, never on the request path.
+- Use the language's standard HTTP client or one the project already depends on. Don't add heavy new dependencies.
+- Generate timestamps from the system clock in UTC, with a timezone (for example Python: datetime.now(timezone.utc).isoformat(), JavaScript: new Date().toISOString(), PowerShell: (Get-Date).ToUniversalTime().ToString("o")).
+- Keep it in one small, clearly named module or function (for example send_heartbeat()), so it's easy to find and remove.
+
+## 6. Verify before finishing
+
+1. Trigger one heartbeat (run the function directly or start the app) and confirm the hub responds 200.
+   Reference request:
+   curl -X POST "${url}" -H "Content-Type: application/json" -H "X-API-Key: <key>" -d '{"name":"<name>","current_utc":"<now>","next_expected_utc":"<now + interval>"}'
+2. The tool should appear on the dashboard at ${apiBase} within 30 seconds.
+
+## 7. Report back to the user
+
+Finish with a short summary covering:
+- the file(s) and function where the heartbeat is sent, and which pattern (A, B or C) you used
+- the interval and how next_expected_utc is calculated
+- the environment variables to set in the Portainer stack (HEARTBEAT_API_KEY, HEARTBEAT_NAME, and HEARTBEAT_URL if not using the default)
+- anything you had to assume`;
+}
+
+function renderIntegration() {
+  const apiBase = config.public_url || window.location.origin;
+  document.querySelectorAll(".origin").forEach((el) => { el.textContent = apiBase; });
+  document.querySelectorAll(".api-key").forEach((el) => { el.textContent = config.api_key || "YOUR_API_KEY"; });
+  $("#api-key-display").textContent = config.api_key || "Hidden on this deployment. Ask the hub owner for the key.";
+  $("#api-key-display").classList.toggle("muted", !config.api_key);
+  $("#copy-key").hidden = !config.api_key;
+  $("#agent-prompt").textContent = buildAgentPrompt(apiBase);
+}
+
+async function copyText(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  const original = button.textContent;
+  button.textContent = "Copied";
+  setTimeout(() => { button.textContent = original; }, 1500);
+}
+
+function setupIntegration() {
+  $("#agent-name").addEventListener("input", renderIntegration);
+  $("#agent-interval").addEventListener("input", renderIntegration);
+  $("#copy-prompt").addEventListener("click", (e) => copyText($("#agent-prompt").textContent, e.currentTarget));
+  $("#copy-key").addEventListener("click", (e) => copyText(config.api_key || "", e.currentTarget));
+}
+
 function tickClock() {
   $("#clock").textContent = new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
@@ -266,11 +469,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   setupDialog();
   setupHosts();
+  setupHostFilter();
   tickClock();
   setInterval(tickClock, 1000);
   await loadConfig();
-  const apiBase = config.public_url || window.location.origin;
-  document.querySelectorAll(".origin").forEach((el) => { el.textContent = apiBase; });
+  setupIntegration();
+  renderIntegration();
   await refresh();
   setInterval(refresh, REFRESH_MS);
 });

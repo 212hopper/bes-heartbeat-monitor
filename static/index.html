@@ -21,11 +21,19 @@
 
   <main>
     <section class="summary">
-      <div class="card stat"><span class="stat-label">Total</span><span id="count-total" class="stat-value">-</span></div>
-      <div class="card stat stat-green"><span class="stat-label">Healthy</span><span id="count-green" class="stat-value">-</span></div>
-      <div class="card stat stat-amber"><span class="stat-label">Overdue</span><span id="count-amber" class="stat-value">-</span></div>
-      <div class="card stat stat-red"><span class="stat-label">Down</span><span id="count-red" class="stat-value">-</span></div>
+      <button type="button" class="card stat" data-status=""><span class="stat-label">Total</span><span id="count-total" class="stat-value">-</span></button>
+      <button type="button" class="card stat stat-green" data-status="green"><span class="stat-label">Healthy</span><span id="count-green" class="stat-value">-</span></button>
+      <button type="button" class="card stat stat-amber" data-status="amber"><span class="stat-label">Overdue</span><span id="count-amber" class="stat-value">-</span></button>
+      <button type="button" class="card stat stat-red" data-status="red"><span class="stat-label">Down</span><span id="count-red" class="stat-value">-</span></button>
     </section>
+
+    <div class="filter-bar">
+      <label for="host-filter">Server</label>
+      <select id="host-filter">
+        <option value="">All servers</option>
+      </select>
+      <button type="button" id="clear-filter" class="btn btn-small" hidden>Clear</button>
+    </div>
 
     <section class="card table-card">
       <div id="error-banner" class="error-banner" hidden></div>
@@ -53,9 +61,14 @@
       <div class="integrate-body">
         <p class="muted">
           Send a <code>POST</code> to <code><span class="origin"></span>/api/heartbeat</code> every run, with the global API key
-          in the <code>X-API-Key</code> header. Tools appear automatically on their first heartbeat. Ask the hub owner for the key.
+          in the <code>X-API-Key</code> header. Tools appear automatically on their first heartbeat.
           The hub records the IP address each heartbeat comes from, so moving a tool to another server updates the dashboard automatically.
         </p>
+        <div class="key-row">
+          <span class="key-label">API key</span>
+          <code id="api-key-display" class="key-value"></code>
+          <button type="button" id="copy-key" class="btn btn-small" hidden>Copy</button>
+        </div>
         <table class="fields">
           <tr><td><code>name</code></td><td>Required. Display name, unique per tool (max 100 chars).</td></tr>
           <tr><td><code>current_utc</code></td><td>Required. ISO 8601 UTC time of this heartbeat.</td></tr>
@@ -63,10 +76,24 @@
           <tr><td><code>message</code></td><td>Optional. Short status text (max 500 chars).</td></tr>
         </table>
 
+        <h3>AI agent prompt</h3>
+        <p class="muted">
+          Using an AI coding agent? Fill in the details below, copy the prompt, and paste it into the agent in the app's repository.
+          It contains everything the agent needs: endpoint, payload, timing rules and error handling. It also asks the agent to check with you instead of guessing.
+        </p>
+        <div class="agent-inputs">
+          <label>Tool display name<input id="agent-name" maxlength="100" placeholder="e.g. Invoice Sync (leave blank to let the agent propose one)"></label>
+          <label>Runs / heartbeat every (minutes)<input id="agent-interval" type="number" min="1" placeholder="blank = agent works it out"></label>
+        </div>
+        <div class="agent-prompt-wrap">
+          <button type="button" id="copy-prompt" class="btn btn-accent btn-small copy-float">Copy prompt</button>
+          <pre id="agent-prompt" class="agent-prompt"></pre>
+        </div>
+
         <h3>curl</h3>
 <pre><code>curl -X POST "<span class="origin"></span>/api/heartbeat" \
   -H "Content-Type: application/json" \
-  -H "X-API-Key: YOUR_API_KEY" \
+  -H "X-API-Key: <span class="api-key">YOUR_API_KEY</span>" \
   -d '{"name":"Invoice Sync","current_utc":"2026-12-18T13:00:00Z","next_expected_utc":"2026-12-18T13:15:00Z"}'</code></pre>
 
         <h3>Python</h3>
@@ -76,7 +103,7 @@ from datetime import datetime, timedelta, timezone
 now = datetime.now(timezone.utc)
 requests.post(
     "<span class="origin"></span>/api/heartbeat",
-    headers={"X-API-Key": "YOUR_API_KEY"},
+    headers={"X-API-Key": "<span class="api-key">YOUR_API_KEY</span>"},
     json={
         "name": "Invoice Sync",
         "current_utc": now.isoformat(),
@@ -93,7 +120,7 @@ $body = @{
     next_expected_utc = $now.AddMinutes(15).ToString("o")
 } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "<span class="origin"></span>/api/heartbeat" `
-    -Headers @{ "X-API-Key" = "YOUR_API_KEY" } -ContentType "application/json" -Body $body</code></pre>
+    -Headers @{ "X-API-Key" = "<span class="api-key">YOUR_API_KEY</span>" } -ContentType "application/json" -Body $body</code></pre>
       </div>
     </details>
   </main>

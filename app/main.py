@@ -145,6 +145,7 @@ def get_config():
         "ping_timeout_seconds": settings.ping_timeout_seconds,
         "alerts_enabled": bool(settings.alert_webhook_url),
         "public_url": settings.public_url,
+        "api_key": settings.api_key if settings.show_api_key else None,
     }
 
 

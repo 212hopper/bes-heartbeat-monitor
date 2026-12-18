@@ -26,6 +26,18 @@ class Settings:
     alert_webhook_url: str
     alert_webhook_type: str
     public_url: str
+    show_api_key: bool
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    raise RuntimeError(f"{name} must be true or false, got {raw!r}")
 
 
 def _public_url() -> str:
@@ -60,6 +72,7 @@ def load_settings() -> Settings:
         alert_webhook_url=os.getenv("ALERT_WEBHOOK_URL", "").strip(),
         alert_webhook_type=webhook_type,
         public_url=_public_url(),
+        show_api_key=_bool("SHOW_API_KEY", False),
     )
 
 

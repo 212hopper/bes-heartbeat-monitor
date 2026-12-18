@@ -9,6 +9,7 @@ services:
       - "${PORT:-3010}:8080"
     environment:
       API_KEY: ${API_KEY:?API_KEY must be set}
+      SHOW_API_KEY: ${SHOW_API_KEY:-false}
       HUB_HOST: ${HUB_HOST:-}
       PUBLIC_PORT: ${PORT:-3010}
       GRACE_MINUTES: ${GRACE_MINUTES:-15}
