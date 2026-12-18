@@ -5,6 +5,7 @@ let toolsByName = {};
 let allTools = [];
 let hostFilter = "";
 let statusFilter = "";
+let typeFilter = "";
 let editingName = null;
 
 const $ = (sel) => document.querySelector(sel);
@@ -90,15 +91,28 @@ function renderHostFilter(tools) {
     return `<option value="${escapeHtml(ip)}">${escapeHtml(h.label)}${escapeHtml(extra)} (${plural(h.count, "tool")}${down})</option>`;
   }).join("");
   select.value = hostFilter;
-  $("#clear-filter").hidden = !hostFilter;
+  $("#clear-filter").hidden = !hostFilter && !typeFilter;
+}
+
+function renderTypeFilter(tools) {
+  const onHost = hostFilter ? tools.filter((t) => t.host_ip === hostFilter) : tools;
+  const push = onHost.filter((t) => t.type === "push").length;
+  const ping = onHost.filter((t) => t.type === "ping").length;
+  const select = $("#type-filter");
+  select.innerHTML = `
+    <option value="">All types (${onHost.length})</option>
+    <option value="push">Push (${push})</option>
+    <option value="ping">Ping (${ping})</option>`;
+  select.value = typeFilter;
 }
 
 function render(tools) {
   allTools = tools;
   toolsByName = Object.fromEntries(tools.map((t) => [t.name, t]));
   renderHostFilter(tools);
+  renderTypeFilter(tools);
 
-  const onHost = hostFilter ? tools.filter((t) => t.host_ip === hostFilter) : tools;
+  const onHost = tools.filter((t) => (!hostFilter || t.host_ip === hostFilter) && (!typeFilter || t.type === typeFilter));
   const counts = { green: 0, amber: 0, red: 0 };
   onHost.forEach((t) => { if (counts[t.status] !== undefined) counts[t.status]++; });
   $("#count-total").textContent = onHost.length;
@@ -112,9 +126,10 @@ function render(tools) {
   const visible = statusFilter ? onHost.filter((t) => t.status === statusFilter) : onHost;
   const statusWord = { green: "healthy", amber: "overdue", red: "down" }[statusFilter];
   let empty = "No tools yet. They appear automatically on their first heartbeat, or add a ping monitor.";
-  if (hostFilter && statusWord) empty = `No ${statusWord} tools on this server.`;
-  else if (hostFilter) empty = "No tools on this server.";
-  else if (statusWord) empty = `No ${statusWord} tools.`;
+  if (hostFilter || statusWord || typeFilter) {
+    const words = [statusWord, typeFilter].filter(Boolean).join(" ");
+    empty = `No ${words ? words + " " : ""}tools${hostFilter ? " on this server" : ""}.`;
+  }
   $("#tools-body").innerHTML = visible.length
     ? visible.map(renderRow).join("")
     : `<tr><td colspan="8" class="empty">${empty}</td></tr>`;
@@ -129,6 +144,8 @@ function syncFilterUrl() {
   else url.searchParams.delete("host");
   if (statusFilter) url.searchParams.set("status", statusFilter);
   else url.searchParams.delete("status");
+  if (typeFilter) url.searchParams.set("type", typeFilter);
+  else url.searchParams.delete("type");
   history.replaceState(null, "", url);
   render(allTools);
 }
@@ -147,8 +164,10 @@ function setupHostFilter() {
   const params = new URLSearchParams(window.location.search);
   hostFilter = params.get("host") || "";
   statusFilter = ["green", "amber", "red"].includes(params.get("status")) ? params.get("status") : "";
+  typeFilter = ["push", "ping"].includes(params.get("type")) ? params.get("type") : "";
   $("#host-filter").addEventListener("change", (e) => setHostFilter(e.target.value));
-  $("#clear-filter").addEventListener("click", () => setHostFilter(""));
+  $("#type-filter").addEventListener("change", (e) => { typeFilter = e.target.value; syncFilterUrl(); });
+  $("#clear-filter").addEventListener("click", () => { hostFilter = ""; typeFilter = ""; syncFilterUrl(); });
   document.querySelectorAll(".stat[data-status]").forEach((el) => {
     el.addEventListener("click", () => setStatusFilter(el.dataset.status));
   });

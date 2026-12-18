@@ -82,6 +82,8 @@ main { padding: 24px 32px; max-width: 1600px; margin: 0 auto; }
   cursor: pointer;
 }
 .filter-bar select:focus { outline: none; border-color: var(--accent); }
+.filter-bar select.type-select { min-width: 150px; }
+.filter-bar label[for="type-filter"] { margin-left: 10px; }
 
 .table-card { padding: 8px 0; overflow-x: auto; }
 
