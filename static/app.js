@@ -82,10 +82,12 @@ function renderHostFilter(tools) {
   if (hostFilter && !hosts.has(hostFilter)) hosts.set(hostFilter, { label: hostFilter, count: 0, red: 0 });
 
   const sorted = [...hosts.entries()].sort((a, b) => a[1].label.localeCompare(b[1].label));
-  select.innerHTML = `<option value="">All servers (${tools.length})</option>` + sorted.map(([ip, h]) => {
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const serverCount = sorted.filter(([, h]) => h.count > 0).length;
+  select.innerHTML = `<option value="">All servers (${plural(serverCount, "server")})</option>` + sorted.map(([ip, h]) => {
     const extra = h.label !== ip ? ` - ${ip}` : "";
     const down = h.red ? `, ${h.red} down` : "";
-    return `<option value="${escapeHtml(ip)}">${escapeHtml(h.label)}${escapeHtml(extra)} (${h.count}${down})</option>`;
+    return `<option value="${escapeHtml(ip)}">${escapeHtml(h.label)}${escapeHtml(extra)} (${plural(h.count, "tool")}${down})</option>`;
   }).join("");
   select.value = hostFilter;
   $("#clear-filter").hidden = !hostFilter;
