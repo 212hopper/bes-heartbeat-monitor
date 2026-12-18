@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Heartbeat Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <h1>Heartbeat Monitor</h1>
+    </div>
+    <div class="topbar-actions">
+      <span id="clock" class="muted"></span>
+      <button id="add-btn" class="btn btn-accent">+ Add monitor</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="summary">
+      <div class="card stat"><span class="stat-label">Total</span><span id="count-total" class="stat-value">-</span></div>
+      <div class="card stat stat-green"><span class="stat-label">Healthy</span><span id="count-green" class="stat-value">-</span></div>
+      <div class="card stat stat-amber"><span class="stat-label">Overdue</span><span id="count-amber" class="stat-value">-</span></div>
+      <div class="card stat stat-red"><span class="stat-label">Down</span><span id="count-red" class="stat-value">-</span></div>
+    </section>
+
+    <section class="card table-card">
+      <div id="error-banner" class="error-banner" hidden></div>
+      <table>
+        <thead>
+          <tr>
+            <th class="col-status"></th>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Host</th>
+            <th>Last seen</th>
+            <th>Next expected</th>
+            <th>Message</th>
+            <th class="col-actions"></th>
+          </tr>
+        </thead>
+        <tbody id="tools-body">
+          <tr><td colspan="8" class="empty">Loading...</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <details class="card integrate">
+      <summary>How to integrate a tool</summary>
+      <div class="integrate-body">
+        <p class="muted">
+          Send a <code>POST</code> to <code><span class="origin"></span>/api/heartbeat</code> every run, with the global API key
+          in the <code>X-API-Key</code> header. Tools appear automatically on their first heartbeat. Ask the hub owner for the key.
+        </p>
+        <table class="fields">
+          <tr><td><code>name</code></td><td>Required. Display name, unique per tool (max 100 chars).</td></tr>
+          <tr><td><code>current_utc</code></td><td>Required. ISO 8601 UTC time of this heartbeat.</td></tr>
+          <tr><td><code>next_expected_utc</code></td><td>Required. ISO 8601 UTC time you expect to send the next heartbeat.</td></tr>
+          <tr><td><code>host</code></td><td>Optional. Server or stack the tool runs on.</td></tr>
+          <tr><td><code>message</code></td><td>Optional. Short status text (max 500 chars).</td></tr>
+        </table>
+
+        <h3>curl</h3>
+<pre><code>curl -X POST "<span class="origin"></span>/api/heartbeat" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -d '{"name":"Invoice Sync","current_utc":"2026-12-18T13:00:00Z","next_expected_utc":"2026-12-18T13:15:00Z","host":"portainer-02"}'</code></pre>
+
+        <h3>Python</h3>
+<pre><code>import requests
+from datetime import datetime, timedelta, timezone
+
+now = datetime.now(timezone.utc)
+requests.post(
+    "<span class="origin"></span>/api/heartbeat",
+    headers={"X-API-Key": "YOUR_API_KEY"},
+    json={
+        "name": "Invoice Sync",
+        "current_utc": now.isoformat(),
+        "next_expected_utc": (now + timedelta(minutes=15)).isoformat(),
+        "host": "portainer-02",
+    },
+    timeout=10,
+)</code></pre>
+
+        <h3>PowerShell</h3>
+<pre><code>$now = (Get-Date).ToUniversalTime()
+$body = @{
+    name              = "Invoice Sync"
+    current_utc       = $now.ToString("o")
+    next_expected_utc = $now.AddMinutes(15).ToString("o")
+    host              = "portainer-02"
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "<span class="origin"></span>/api/heartbeat" `
+    -Headers @{ "X-API-Key" = "YOUR_API_KEY" } -ContentType "application/json" -Body $body</code></pre>
+      </div>
+    </details>
+  </main>
+
+  <footer id="footer"></footer>
+
+  <dialog id="add-dialog" class="card">
+    <form id="add-form" method="dialog">
+      <h2>Add ping monitor</h2>
+      <p class="muted small">For hosted tools without a run schedule. The hub checks that the TCP port accepts connections.</p>
+      <label>Name<input name="name" required maxlength="100" placeholder="Reporting Portal"></label>
+      <label>IP address or hostname<input name="host" required maxlength="253" placeholder="10.0.0.25"></label>
+      <label>Port<input name="port" type="number" required min="1" max="65535" placeholder="443"></label>
+      <div id="add-error" class="form-error" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" id="add-cancel" class="btn">Cancel</button>
+        <button type="submit" class="btn btn-accent">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

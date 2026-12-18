@@ -1,0 +1,30 @@
+services:
+  heartbeat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bes-heartbeat-monitor
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3010}:8080"
+    environment:
+      API_KEY: ${API_KEY:?API_KEY must be set}
+      HUB_HOST: ${HUB_HOST:-}
+      PUBLIC_PORT: ${PORT:-3010}
+      GRACE_MINUTES: ${GRACE_MINUTES:-15}
+      CHECK_INTERVAL_SECONDS: ${CHECK_INTERVAL_SECONDS:-60}
+      PING_TIMEOUT_SECONDS: ${PING_TIMEOUT_SECONDS:-5}
+      PING_FAIL_THRESHOLD: ${PING_FAIL_THRESHOLD:-3}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_TYPE: ${ALERT_WEBHOOK_TYPE:-teams}
+    volumes:
+      - heartbeat_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  heartbeat_data:
